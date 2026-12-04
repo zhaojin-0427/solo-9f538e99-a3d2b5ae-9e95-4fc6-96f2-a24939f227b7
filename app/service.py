@@ -80,20 +80,64 @@ def adoption_boundaries(
     """取与 [lo, hi) 相关的过继起/止年（去重排序，且落在 (lo, hi] 内）。
 
     只有这些边界会改变某人的祖先链，段内链恒定，无需逐年展开。
+    person_ids 必须覆盖查询期内可能出现在任何所查祖先链上的人物，
+    否则中途才接入父链的祖先（本人过继）其改支边界会被漏掉。
     """
+    ids = list(person_ids)
+    if not ids:
+        return []
     bounds: set[int] = set()
     query = """
         SELECT start_year, end_year FROM adoption
          WHERE person_id IN ({ids})
            AND (end_year IS NULL OR end_year > ?)
            AND start_year < ?
-    """.format(ids=",".join("?" for _ in person_ids))
-    params = [*person_ids, lo, hi]
+    """.format(ids=",".join("?" for _ in ids))
+    params = [*ids, lo, hi]
     for row in conn.execute(query, params):
         for val in (row["start_year"], row["end_year"]):
             if val is not None and lo < val <= hi:
                 bounds.add(val)
     return sorted(bounds)
+
+
+def relevant_chain_persons(
+    conn: sqlite3.Connection,
+    person_ids: Iterable[int],
+    lo: int,
+    hi: int,
+) -> set[int]:
+    """查询期内可能出现在任何所查人物祖先链上的全部人物。
+
+    把“恒定的生父边”和“与 [lo, hi) 有交集的过继边”合并成一张并集父图，
+    再从所选人物沿父边求可达闭包。即便某祖先是中途才靠过继接入父链，
+    只要他在查询期内的某一刻在链上，就一定落在闭包里，其改支边界因此不会漏。
+    与所查父链完全无关的支系到不了所选人物，其过继年段不进入闭包，
+    也就不会增加分段重算次数。
+
+    并集图可能含环（不同年份合法、合并后才成环），用 visited 兜底，
+    避免脏数据或合并边造成死循环。
+    """
+    relevant: set[int] = set()
+    stack = list(person_ids)
+    bio_sql = "SELECT father_id FROM bio_father WHERE person_id = ?"
+    adopt_sql = """
+        SELECT father_id FROM adoption
+         WHERE person_id = ?
+           AND (end_year IS NULL OR end_year > ?)
+           AND start_year < ?
+    """
+    while stack:
+        cur = stack.pop()
+        if cur in relevant:
+            continue
+        relevant.add(cur)
+        row = conn.execute(bio_sql, (cur,)).fetchone()
+        if row is not None:
+            stack.append(row["father_id"])
+        for r in conn.execute(adopt_sql, (cur, lo, hi)):
+            stack.append(r["father_id"])
+    return relevant
 
 
 def split_years(lo: int, hi: int, boundaries: Sequence[int]) -> list[int]:
@@ -378,6 +422,10 @@ def query_chains(
 ) -> dict:
     """按各人祖先链的实际变化分段，返回每段完整链与链顶人物（宗支）。
 
+    边界不只取自所选人物本人：先沿生父边与查询期内有效的过继边求并集父图闭包，
+    把中途才接入父链的祖先也纳入，再取闭包内人物的过继边界切年。
+    相邻两段若每位所选人物的链都没变，则合并为一段。
+
     单次查询在一个只读事务快照上完成，只使用查询开始时已保存的完整记载；
     核对/更正期间的未提交改动不会进入结果。
     """
@@ -392,7 +440,10 @@ def query_chains(
         for pid in person_ids:
             _require_person(conn, pid)
 
-        bounds = adoption_boundaries(conn, person_ids, start_year, end_year)
+        # 先求查询期内可能出现在任何所查父链上的人物闭包（含中途接入的祖先），
+        # 只取这些人物的过继边界：无关支系的过继不增加重算次数。
+        relevant = relevant_chain_persons(conn, person_ids, start_year, end_year)
+        bounds = adoption_boundaries(conn, relevant, start_year, end_year)
         reps = split_years(start_year, end_year, bounds)
 
         # 两遍：先算每段签名，再合并相邻且全员链未变化的段

@@ -237,6 +237,82 @@ class GenealogyTestCase(unittest.TestCase):
         for seg in result["segments"]:
             self.assertEqual(len(seg["chains"]), 2)
 
+    def _build_ancestor_join_family(self):
+        # 己-庚-辛 一支；壬-癸 另一支；丁 是中途才接入父链的祖先
+        ids = {n: self.add(n) for n in ("己", "庚", "辛", "壬", "癸", "丁")}
+        ji, geng, xin, ren, gui, ding = (
+            ids["己"], ids["庚"], ids["辛"], ids["壬"], ids["癸"], ids["丁"])
+        self.bio(geng, ji)
+        self.bio(xin, geng)       # 辛→庚→己
+        self.bio(gui, ren)
+        self.bio(ding, gui)       # 丁→癸→壬
+        return ids
+
+    def test_13b_query_ancestor_joins_chain_midway_then_switches_branch(self):
+        # 后辈（辛）本人在查询范围内没有任何过继，但其祖先乙（庚）中途过继，
+        # 使另一位祖先丁先接入父链；丁在链上期间又改支。
+        # 旧实现只看辛本人的过继边界，会把两次改支错误并成一段。
+        ids = self._build_ancestor_join_family()
+        ji, geng, xin, ren, gui, ding = (
+            ids["己"], ids["庚"], ids["辛"], ids["壬"], ids["癸"], ids["丁"])
+        # 庚 1900 年起过继给丁（丁自此接入辛的父链，开放年段）
+        self.adopt(geng, ding, 1900, None)
+        # 丁在链上期间改支：1940 年起过继给辛所在支系之外的人 → 宗支变壬
+        self.adopt(ding, ren, 1940, None)
+
+        result = service.query_chains([xin], 1850, 2000)
+        # 三段：接入前 / 丁接入（丁链顶癸）/ 丁改支（链顶壬）
+        self.assertEqual([(s["start_year"], s["end_year"]) for s in result["segments"]],
+                         [(1850, 1900), (1900, 1940), (1940, 2000)])
+        chain0 = result["segments"][0]["chains"][0]
+        chain1 = result["segments"][1]["chains"][0]
+        chain2 = result["segments"][2]["chains"][0]
+        self.assertEqual(chain0["chain"], [xin, geng, ji])
+        self.assertEqual(chain0["top_name"], "己")
+        self.assertEqual(chain1["chain"], [xin, geng, ding, gui, ren])
+        self.assertEqual(chain1["top_name"], "壬")
+        self.assertEqual(chain2["chain"], [xin, geng, ding, ren])
+        self.assertEqual(chain2["top_name"], "壬")
+
+    def test_13c_query_ancestor_adoption_ending_midway_is_split(self):
+        # 祖先的过继在查询范围内结束（止年回归生父链）同样必须分段。
+        ids = self._build_ancestor_join_family()
+        geng, xin, ding, ji = ids["庚"], ids["辛"], ids["丁"], ids["己"]
+        self.adopt(geng, ding, 1900, 1960)
+        result = service.query_chains([xin], 1850, 2000)
+        self.assertEqual([(s["start_year"], s["end_year"]) for s in result["segments"]],
+                         [(1850, 1900), (1900, 1960), (1960, 2000)])
+        # 止年不含：1960 年起回到生父链
+        self.assertEqual(result["segments"][2]["chains"][0]["chain"],
+                         [xin, geng, ji])
+
+    def test_13d_query_unrelated_branch_adoptions_add_no_segments(self):
+        # 无关支系（从所选人物沿任何有效父边都不可达）多出的过继年段，
+        # 不进入所查父链闭包，不应产生额外分段/重算。
+        ids = self._build_ancestor_join_family()
+        geng, xin, ji, ren = ids["庚"], ids["辛"], ids["己"], ids["壬"]
+        # 无关人物在查询范围内密集改支
+        self.adopt(ren, geng, 1910, 1920)
+        self.adopt(ren, ji, 1930, 1970)
+        self.adopt(ren, geng, 1980, None)
+        result = service.query_chains([xin], 1850, 2000)
+        self.assertEqual(len(result["segments"]), 1)
+        self.assertEqual(result["segments"][0]["chains"][0]["chain"],
+                         [xin, geng, ji])
+        # 闭包本身也不含无关支系人物
+        conn = self._conn()
+        relevant = service.relevant_chain_persons(conn, [xin], 1850, 2000)
+        conn.close()
+        self.assertNotIn(ren, relevant)
+
+    def test_13e_query_boundary_outside_range_ignored(self):
+        # 完全落在查询范围外的祖先过继不产生边界，链在查询期内恒定。
+        ids = self._build_ancestor_join_family()
+        geng, xin, ding = ids["庚"], ids["辛"], ids["丁"]
+        self.adopt(geng, ding, 1700, 1800)  # 止年恰为查询起年，不含
+        result = service.query_chains([xin], 1800, 2000)
+        self.assertEqual(len(result["segments"]), 1)
+
     # ---------- 快照隔离：查询期间写入不影响本次查谱 ----------
 
     def test_14_snapshot_query_ignores_concurrent_write(self):
@@ -263,6 +339,30 @@ class GenealogyTestCase(unittest.TestCase):
         reader2 = connect(self.db_path)
         self.assertEqual(get_father_at(reader2, bing, 1920), wu)
         reader2.close()
+
+    def test_14b_write_saved_during_open_query_visible_only_next_query(self):
+        # 查谱期间（只读快照持有中），另一连接仍可提交过继/生父记载；
+        # 本次查谱不受影响，下次查谱必须反映新记载。
+        ids = self._build_family()
+        bing, wu = ids["丙"], ids["戊"]
+
+        reader = connect(self.db_path)
+        reader.execute("BEGIN")  # 查谱开始，建立快照
+        before = ancestor_chain_at(reader, bing, 1920)
+        self.assertNotIn(wu, before)
+
+        # 查谱进行中，登记页照常保存一条过继
+        self.adopt(bing, wu, 1900, 1950)
+
+        # 同一快照仍只看到查询开始时已入账的谱
+        self.assertNotIn(wu, ancestor_chain_at(reader, bing, 1920))
+        reader.commit()  # 查谱结束
+
+        # 下一次查谱反映新记载：过继中段宗支为丁
+        result = service.query_chains([bing], 1850, 2000)
+        self.assertEqual([(s["start_year"], s["end_year"]) for s in result["segments"]],
+                         [(1850, 1900), (1900, 1950), (1950, 2000)])
+        self.assertEqual(result["segments"][1]["chains"][0]["top_name"], "丁")
 
     # ---------- 网页端到端 ----------
 
