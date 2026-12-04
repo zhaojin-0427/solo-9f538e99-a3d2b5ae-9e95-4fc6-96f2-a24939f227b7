@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block content %}
+
+<section class="card">
+  <h2>一、录入人物</h2>
+  <form method="post" action="{{ url_for('genealogy.create_person') }}" class="inline">
+    <input name="name" placeholder="人物姓名" required>
+    <button type="submit">录入</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>二、登记 / 更正生父（生父未详则留空）</h2>
+  <form method="post" action="{{ url_for('genealogy.update_bio_father') }}" class="grid">
+    <label>人物
+      <select name="person_id" required>
+        <option value="">请选择</option>
+        {% for p in persons %}<option value="{{ p.id }}">{{ p.id }}. {{ p.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>生父（留空 = 未详）
+      <select name="father_id">
+        <option value="">— 生父未详 —</option>
+        {% for p in persons %}<option value="{{ p.id }}">{{ p.id }}. {{ p.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit">保存生父</button>
+  </form>
+  <table>
+    <thead><tr><th>人物</th><th>生父</th></tr></thead>
+    <tbody>
+    {% for r in bio_rows %}
+      <tr><td>{{ r.person_name }}</td><td>{{ r.father_name }}</td></tr>
+    {% else %}
+      <tr><td colspan="2" class="muted">暂无生父记载</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2>三、登记过继父及起止年</h2>
+  <form method="post" action="{{ url_for('genealogy.create_adoption') }}" class="grid">
+    <label>被过继人
+      <select name="person_id" required>
+        <option value="">请选择</option>
+        {% for p in persons %}<option value="{{ p.id }}">{{ p.id }}. {{ p.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>过继父亲
+      <select name="father_id" required>
+        <option value="">请选择</option>
+        {% for p in persons %}<option value="{{ p.id }}">{{ p.id }}. {{ p.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>起年 <input name="start_year" type="number" required></label>
+    <label>止年（不含，留空=至今） <input name="end_year" type="number"></label>
+    <button type="submit">登记过继</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>四、过继记载更正 / 删除</h2>
+  <table>
+    <thead><tr><th>ID</th><th>被过继人</th><th>过继父</th><th>起年</th><th>止年</th><th>操作</th></tr></thead>
+    <tbody>
+    {% for a in adoptions %}
+      <tr>
+        <td>{{ a.id }}</td>
+        <td>{{ a.person_name }}</td>
+        <td>{{ a.father_name }}</td>
+        <td>{{ a.start_year }}</td>
+        <td>{{ a.end_year if a.end_year is not none else '至今' }}</td>
+        <td>
+          <details class="edit">
+            <summary>更正</summary>
+            <form method="post" action="{{ url_for('genealogy.edit_adoption', adoption_id=a.id) }}" class="grid">
+              <label>被过继人
+                <select name="person_id" required>
+                  {% for p in persons %}
+                    <option value="{{ p.id }}" {% if p.id == a.person_id %}selected{% endif %}>{{ p.id }}. {{ p.name }}</option>
+                  {% endfor %}
+                </select>
+              </label>
+              <label>过继父亲
+                <select name="father_id" required>
+                  {% for p in persons %}
+                    <option value="{{ p.id }}" {% if p.id == a.father_id %}selected{% endif %}>{{ p.id }}. {{ p.name }}</option>
+                  {% endfor %}
+                </select>
+              </label>
+              <label>起年 <input name="start_year" type="number" value="{{ a.start_year }}" required></label>
+              <label>止年 <input name="end_year" type="number" value="{{ a.end_year if a.end_year is not none else '' }}"></label>
+              <button type="submit">保存更正</button>
+            </form>
+            <form method="post" action="{{ url_for('genealogy.remove_adoption', adoption_id=a.id) }}"
+                  onsubmit="return confirm('确认删除该过继记载？');">
+              <button type="submit" class="danger">删除该记载</button>
+            </form>
+          </details>
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6" class="muted">暂无过继记载</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2>人物表</h2>
+  <ol class="persons">
+    {% for p in persons %}<li>{{ p.id }}. {{ p.name }}</li>{% else %}<li class="muted">暂无人物</li>{% endfor %}
+  </ol>
+</section>
+{% endblock %}

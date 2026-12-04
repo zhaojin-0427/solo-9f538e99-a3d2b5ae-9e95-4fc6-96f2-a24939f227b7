@@ -1,0 +1,36 @@
+* { box-sizing: border-box; }
+body {
+  font-family: "Noto Serif CJK SC", "Songti SC", "SimSun", serif;
+  margin: 0; color: #222; background: #f6f3ec;
+}
+header { background: #5a3a29; color: #fff; padding: 14px 24px; }
+header h1 { margin: 0 0 8px; font-size: 20px; }
+nav a { color: #f0e2cf; margin-right: 18px; text-decoration: none; }
+nav a:hover { text-decoration: underline; }
+main { max-width: 1000px; margin: 20px auto; padding: 0 16px; }
+footer { text-align: center; color: #777; font-size: 12px; padding: 20px; }
+.card { background: #fff; border: 1px solid #ddd5c7; border-radius: 8px; padding: 16px 20px; margin-bottom: 18px; }
+h2 { font-size: 16px; margin-top: 0; color: #5a3a29; }
+h3 { font-size: 14px; margin: 12px 0 6px; }
+.inline { display: flex; gap: 10px; }
+.grid { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.grid label { display: flex; flex-direction: column; font-size: 13px; gap: 4px; }
+input, select { padding: 6px 8px; border: 1px solid #b9ac99; border-radius: 4px; min-width: 120px; }
+button { padding: 7px 16px; border: 0; border-radius: 4px; background: #5a3a29; color: #fff; cursor: pointer; }
+button.danger { background: #9c3a2f; }
+table { border-collapse: collapse; width: 100%; margin-top: 12px; font-size: 13px; }
+th, td { border: 1px solid #ddd5c7; padding: 6px 8px; text-align: left; }
+th { background: #efe8db; }
+.muted { color: #888; }
+.flash { list-style: none; padding: 0; }
+.flash li { padding: 10px 14px; border-radius: 6px; margin-bottom: 8px; }
+.flash .ok { background: #e4f2e0; border: 1px solid #8fbf7f; }
+.flash .err, .flash-err { background: #f8e2df; border: 1px solid #cf8a80; color: #7a241c; padding: 10px 14px; border-radius: 6px; }
+.checkboxes { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.checkboxes label { flex-direction: row; align-items: center; }
+.checkboxes input { min-width: 0; }
+.segment { border-left: 4px solid #5a3a29; background: #faf7f0; padding: 8px 14px; margin: 12px 0; }
+.chain { font-size: 13px; margin: 6px 0; line-height: 1.8; }
+.branch { display: inline-block; margin-left: 10px; background: #e7d9c4; border-radius: 4px; padding: 1px 8px; }
+.edit summary { cursor: pointer; color: #5a3a29; }
+.persons { columns: 2; }

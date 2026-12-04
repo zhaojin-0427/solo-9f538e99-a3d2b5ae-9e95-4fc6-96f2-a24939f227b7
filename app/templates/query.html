@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}世系分段查询{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>选择人物与起止年，按祖先链实际变化分段</h2>
+  <form method="get" action="{{ url_for('genealogy.query') }}" class="grid">
+    <fieldset>
+      <legend>人物（可多选）</legend>
+      <div class="checkboxes">
+        {% for p in persons %}
+          <label><input type="checkbox" name="person_id" value="{{ p.id }}"
+            {% if p.id in selected %}checked{% endif %}> {{ p.id }}. {{ p.name }}</label>
+        {% else %}
+          <span class="muted">请先到登记页录入人物</span>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <label>起年 <input name="start_year" type="number" value="{{ start_year }}" required></label>
+    <label>止年（不含） <input name="end_year" type="number" value="{{ end_year }}" required></label>
+    <button type="submit">查询</button>
+  </form>
+  <p class="muted">单次查询只使用开始查询时已保存的完整记载（只读快照）；登记/更正期间仍可查原谱。</p>
+</section>
+
+{% if error %}
+  <p class="flash-err">{{ error }}</p>
+{% endif %}
+
+{% if result %}
+<section class="card">
+  <h2>查询结果：{{ result.start_year }}（含）— {{ result.end_year }}（不含），共 {{ result.segments|length }} 段</h2>
+  {% for seg in result.segments %}
+  <div class="segment">
+    <h3>第 {{ loop.index }} 段：{{ seg.start_year }} — {{ seg.end_year }}
+      <span class="muted">[{{ seg.start_year }}, {{ seg.end_year }})</span>
+    </h3>
+    {% for c in seg.chains %}
+    <div class="chain">
+      <strong>{{ result.names[c.person_id] }}</strong>
+      的完整祖先链：
+      {% for pid in c.chain %}
+        {{ result.names[pid] }}{% if not loop.last %} → {% endif %}
+      {% endfor %}
+      <span class="branch">链顶（宗支）：{{ c.top_name }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+{% endblock %}

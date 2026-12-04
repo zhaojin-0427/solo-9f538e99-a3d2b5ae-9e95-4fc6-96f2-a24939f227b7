@@ -1,0 +1,15 @@
+services:
+  genealogy:
+    build: .
+    container_name: genealogy-web
+    ports:
+      - "5000:5000"
+    volumes:
+      - genealogy-data:/data
+    environment:
+      DATABASE_PATH: /data/genealogy.sqlite3
+      SECRET_KEY: change-me-in-production
+    restart: unless-stopped
+
+volumes:
+  genealogy-data:
